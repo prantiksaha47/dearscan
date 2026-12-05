@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEARScan — Fast Lottery Block &amp; Despatch Parser</title>
+  <link rel="stylesheet" href="/static/styles.css?v=13" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">
+        <span class="badge-dot"></span>
+        <span>99%</span>
+      </div>
+      <div>
+        <h1>DEARScan</h1>
+        <span class="subtitle">Physical Lottery Block Parser · Stock Matcher · Seller Despatch</span>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="control-group">
+        <label for="providerSelect">Engine</label>
+        <select id="providerSelect">
+          <option value="gemini">Gemini Flash (Fastest)</option>
+          <option value="local">Local Offline OCR (No Internet)</option>
+          <option value="openai">OpenAI Vision</option>
+          <option value="openrouter">OpenRouter Vision</option>
+          <option value="groq">Groq Vision</option>
+          <option value="custom">Custom OpenAI-Compatible</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="modelSelect">Model <button id="refreshModelsBtn" class="btn-link" type="button" title="Reload all available Gemini models from your API key">↻ Refresh</button></label>
+        <div class="model-picker-row">
+          <select id="modelSelect">
+            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+            <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+            <option value="gemini-3-pro-preview">gemini-3-pro-preview</option>
+            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            <option value="__custom__">Custom model ID...</option>
+          </select>
+          <input id="modelCustomInput" type="text" placeholder="Enter model ID" style="display:none; min-width:140px;" />
+        </div>
+      </div>
+
+      <div class="control-group" id="baseUrlGroup" style="display:none;">
+        <label for="baseUrlInput">Base URL</label>
+        <input id="baseUrlInput" type="text" value="https://api.openai.com/v1" placeholder="http://localhost:11434/v1" />
+      </div>
+
+      <div class="control-group key-group">
+        <label for="apiKeyInput">API Key <span id="envKeyBadge" class="env-badge" style="display:none;">.env active</span></label>
+        <input id="apiKeyInput" type="password" placeholder="Paste key (saved locally)" autocomplete="off" />
+      </div>
+
+      <button id="toggleOptionsBtn" class="btn btn-ghost" title="Accuracy & speed options">Options</button>
+    </div>
+  </header>
+
+  <section id="optionsBar" class="options-bar" style="display:none;">
+    <label class="toggle-item">
+      <input type="checkbox" id="optTurbo" checked />
+      <span>Turbo Low-Latency Mode</span>
+    </label>
+    <label class="toggle-item">
+      <input type="checkbox" id="optEnhance" checked />
+      <span>Glare &amp; Contrast Boost</span>
+    </label>
+    <label class="toggle-item">
+      <input type="checkbox" id="optAutoCrop" checked />
+      <span>Auto High-Res Crop Verify (flagged blocks)</span>
+    </label>
+    <label class="toggle-item">
+      <input type="checkbox" id="optVerifyAll" />
+      <span>Deep Audit (crop-verify every block)</span>
+    </label>
+    <label class="toggle-item">
+      <input type="checkbox" id="optAccumulate" />
+      <span>Append new scans to existing table</span>
+    </label>
+    <label class="toggle-item">
+      <span>Timeout:</span>
+      <select id="optTimeoutSec" class="opt-select">
+        <option value="60">60s</option>
+        <option value="120" selected>120s (2 min)</option>
+        <option value="180">180s (3 min)</option>
+        <option value="300">300s (5 min)</option>
+      </select>
+    </label>
+  </section>
+
+  <!-- Daily Stock, Seller & Navigation Bar -->
+  <section class="workflow-bar">
+    <div class="wf-left">
+      <div class="control-group">
+        <label for="activeDateInput">Draw Date (DD-MM-YYYY)</label>
+        <input id="activeDateInput" type="text" value="01-12-2026" list="dateSuggestions" />
+        <datalist id="dateSuggestions"></datalist>
+      </div>
+
+      <div class="control-group">
+        <label for="dayNameInput">Sheet / Day Name</label>
+        <input id="dayNameInput" type="text" value="Tuesday" placeholder="Sunday" style="min-width:105px; width:115px;" />
+      </div>
+
+      <button id="importPurchaseBtn" class="btn btn-primary" type="button">Import Purchase CSV/PDF</button>
+
+      <div id="stockPill" class="stock-pill">No purchase stock for 01-12-2026</div>
+    </div>
+
+    <div class="wf-right">
+      <div class="sweep-inline" title="Sweep remaining unassigned stock for this date to a seller">
+        <select id="topSweepSellerSelect" class="seller-select" aria-label="Sweep Target Seller"></select>
+        <button id="topSweepBtn" class="btn btn-secondary" type="button" disabled>Sweep Rest</button>
+      </div>
+      <button id="topExportXlsxBtn" class="btn btn-accent" type="button" title="Export exact multi-seller Excel sheet named after the Day Name">Export Tuesday.xlsx</button>
+      <button id="clearDayBtn" class="btn btn-danger-ghost" type="button" title="Clear this day's imported purchase stock and saved despatches after exporting (keeps Sellers permanently)">Clear Day Stock</button>
+      <div class="tab-group">
+        <button id="tabScanBtn" class="tab-btn active" type="button">Scan &amp; Match</button>
+        <button id="tabDespatchBtn" class="tab-btn" type="button">Daily Ledger (<span id="despatchCountBadge">0</span>)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick Day / Week Switcher Bar -->
+  <section id="dayChipsBar" class="day-chips-bar" style="display:none;"></section>
+
+  <!-- TAB 1: SCAN & MATCH -->
+  <main id="scanView" class="workspace view-enter">
+    <section class="panel left-panel">
+      <div class="panel-header">
+        <h2>1. Capture / Drop Photo</h2>
+        <span id="scanStatusPill" class="scan-status-pill" style="display:none;">Scanning blocks...</span>
+      </div>
+
+      <div id="dropZone" class="drop-zone" tabindex="0">
+        <input id="fileInput" type="file" accept="image/*" multiple hidden />
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+        <div class="drop-inner">
+          <div class="drop-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="drop-title">Drop ticket block photo(s) here, or press <kbd>Ctrl+V</kbd> to paste</div>
+          <div class="drop-sub">Ensure front ticket &amp; peeking last ticket are visible. 5-same (+4) &amp; 10-same (+1) auto-adjust from stock.</div>
+          <div class="drop-buttons">
+            <button id="browseBtn" class="btn btn-primary" type="button">Choose Image(s)</button>
+            <button id="cameraBtn" class="btn btn-secondary" type="button">Use Camera</button>
+            <button id="parseBtn" class="btn btn-accent" type="button" disabled>Parse Now</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="queueBar" class="queue-bar" style="display:none;"></div>
+
+      <div id="viewerWrap" class="viewer-wrap" style="display:none;">
+        <div class="viewer-toolbar">
+          <span id="imageMeta" class="muted"></span>
+          <div class="viewer-btns">
+            <button id="toggleBoxesBtn" class="btn btn-xs btn-ghost" type="button">Hide Boxes</button>
+          </div>
+        </div>
+
+        <div class="stage-container" id="stageContainer">
+          <div class="stage" id="stage">
+            <img id="previewImg" alt="Lottery block preview" />
+            <div id="scanLaser" class="scan-laser" style="display:none;"></div>
+            <svg id="overlaySvg" class="overlay-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <div id="cropZoomCard" class="crop-zoom-card" style="display:none;">
+          <div class="crop-zoom-header">
+            <span id="cropZoomTitle">Selected Block Close-Up</span>
+            <span id="cropZoomInfo" class="muted"></span>
+          </div>
+          <canvas id="cropZoomCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel right-panel">
+      <div class="panel-header">
+        <h2>2. Stock-Matched Ledger &amp; Seller Save</h2>
+        <div class="header-actions">
+          <select id="sellerSelect" class="seller-select" title="Choose Seller for Despatch"></select>
+          <button id="newSellerBtn" class="btn btn-secondary" type="button">+ Seller</button>
+          <button id="saveToSellerBtn" class="btn btn-accent" type="button" disabled>Save to Seller Despatch</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Latency</div>
+          <div class="kpi-val" id="kpiLatency">—</div>
+          <div class="kpi-sub" id="kpiModelUsed"></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Blocks / Lines</div>
+          <div class="kpi-val" id="kpiBlocks">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Unique Nos.</div>
+          <div class="kpi-val" id="kpiUnique">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Qty</div>
+          <div class="kpi-val" id="kpiTickets">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Stock Match</div>
+          <div class="kpi-val" id="kpiStockMatch">—</div>
+        </div>
+      </div>
+
+      <div id="drawPills" class="draw-pills"></div>
+      <div id="bannerAlert" class="banner-alert" style="display:none;"></div>
+
+      <div class="table-wrap">
+        <table id="blocksTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Type</th>
+              <th>Group</th>
+              <th>From</th>
+              <th>Visible</th>
+              <th>True To</th>
+              <th>Uniq</th>
+              <th>Qty</th>
+              <th>Stock Match</th>
+              <th>Verify</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="blocksTbody">
+            <tr class="empty-row">
+              <td colspan="11">1) Import <code>purchase.csv</code> or <code>.pdf</code> for your draw date · 2) Drop or capture a photo and click <strong>Parse Now</strong> · 3) Save to a Seller.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="table-footer">
+        <button id="addRowBtn" class="btn btn-xs btn-ghost" type="button">+ Add Row</button>
+        <button id="clearTableBtn" class="btn btn-xs btn-ghost" type="button">Clear</button>
+        <button id="copyWhatsappBtn" class="btn btn-xs btn-secondary" disabled>WhatsApp</button>
+        <button id="exportXlsxBtn" class="btn btn-xs btn-secondary" disabled>Scan Excel</button>
+        <button id="exportCsvBtn" class="btn btn-xs btn-secondary" disabled>Scan CSV</button>
+        <button id="exportJsonBtn" class="btn btn-xs btn-ghost" disabled>JSON</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- TAB 2: SELLER DESPATCH & REMAINING STOCK SWEEP -->
+  <section id="despatchView" class="despatch-workspace view-enter" style="display:none;">
+    <div class="despatch-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Seller Summary (<span id="despatchDateLabel">01-12-2026</span>)</h2>
+          <div class="header-actions">
+            <input id="sellersCsvInput" type="file" accept=".csv,.xlsx" hidden />
+            <button id="importSellersBtn" class="btn btn-secondary" type="button">Import Sellers CSV</button>
+            <button id="newSellerBtn2" class="btn btn-secondary" type="button">+ New Seller</button>
+            <button id="exportDespatchXlsxBtn" class="btn btn-accent" type="button">Export Tuesday.xlsx</button>
+            <button id="exportDespatchCsvBtn" class="btn btn-secondary" type="button">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Stock Qty</div>
+            <div class="kpi-val" id="ovStockQty">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Dispatched Lines</div>
+            <div class="kpi-val" id="ovDispLines">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Unique Nos.</div>
+            <div class="kpi-val" id="ovDispUniq">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Dispatched Qty</div>
+            <div class="kpi-val" id="ovDispQty">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Remaining Unswept</div>
+            <div class="kpi-val" id="ovRemQty">0</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Seller Code</th>
+                <th>Stockist Name</th>
+                <th>Lines</th>
+                <th>Unique Nos.</th>
+                <th>Qty</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="sellerSummaryTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2 id="sellerDetailTitle">Seller Lines</h2>
+          <div class="header-actions">
+            <button id="addSellerLineBtn" class="btn btn-xs btn-secondary" type="button" style="display:none;">+ Add Line</button>
+            <button id="clearSellerDespatchBtn" class="btn btn-xs btn-ghost" type="button" style="display:none;">Clear Seller Lines</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Group</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Uniq</th>
+                <th>Qty</th>
+                <th>Notes</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="sellerLinesTbody">
+              <tr class="empty-row"><td colspan="8">Click a seller on the left to inspect saved lines.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sweep-box">
+          <div class="sweep-header">
+            <div>
+              <strong>Sweep Remaining Stock for <span id="sweepDateLabel">01-12-2026</span></strong>
+              <div class="muted" style="font-size:12px;">Automatically assigns all unsold/unassigned purchase ranges to a target seller</div>
+            </div>
+            <div class="sweep-controls">
+              <select id="sweepSellerSelect" class="seller-select"></select>
+              <button id="sweepBtn" class="btn btn-accent" type="button">Sweep Remaining Stock</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:240px; overflow:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Type</th>
+                  <th>Group</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>Uniq</th>
+                  <th>Qty</th>
+                </tr>
+              </thead>
+              <tbody id="remainingTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- Purchase Stock Importer Modal (Single Day / Full Week / Custom Days) -->
+  <div id="purchaseModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card modal-wide">
+      <h3>Import Purchase Stock (CSV / PDF)</h3>
+      <div class="control-group">
+        <label for="purchaseFileInput">Select 1 Full-Week file or multiple daily CSV/PDF files</label>
+        <input id="purchaseFileInput" type="file" accept=".csv,.pdf" multiple />
+        <div id="purchaseFilesSummary" class="muted" style="font-size:11.5px;">Supports headerless ERP CSV, standard CSV, and Stock Details PDF.</div>
+      </div>
+
+      <div class="control-group">
+        <label for="purchaseModeSelect">Import Schedule Mode</label>
+        <select id="purchaseModeSelect">
+          <option value="auto">Auto-detect dates from file(s) (Full-Week / Multi-Day CSV &amp; PDF)</option>
+          <option value="single">Single Day (assign all rows to Draw Date)</option>
+          <option value="week">Full Week (7 consecutive days from Start Date)</option>
+          <option value="custom">Custom Days (select specific days / dates)</option>
+        </select>
+      </div>
+
+      <div id="purchaseWeekSection" class="purchase-week-box" style="display:none;">
+        <div class="control-group">
+          <label for="purchaseStartDateInput">Week / Range Start Date (DD-MM-YYYY)</label>
+          <input id="purchaseStartDateInput" type="text" value="01-12-2026" />
+        </div>
+        <div id="purchaseDayCheckboxes" class="day-check-grid"></div>
+        <div id="customDatesExtraWrap" class="control-group" style="display:none;">
+          <label for="customDatesInput">Or type custom dates (comma-separated DD-MM-YYYY)</label>
+          <input id="customDatesInput" type="text" placeholder="01-12-2026, 03-12-2026, 05-12-2026" />
+        </div>
+      </div>
+
+      <label class="toggle-item" style="font-size:12.5px;">
+        <input type="checkbox" id="purchaseAppendCheck" />
+        <span>Append to existing stock for those dates (instead of replacing)</span>
+      </label>
+
+      <div class="modal-actions">
+        <button id="cancelPurchaseModalBtn" class="btn btn-ghost" type="button">Cancel</button>
+        <button id="runPurchaseImportBtn" class="btn btn-accent" type="button">Import Stock</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Seller Modal -->
+  <div id="sellerModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <h3>Add / Update Seller Code</h3>
+      <div class="control-group">
+        <label for="modalSellerCode">Seller Code (e.g., BI, A, RM, MS)</label>
+        <input id="modalSellerCode" type="text" placeholder="BI" />
+      </div>
+      <div class="control-group">
+        <label for="modalStockistName">Stockist Name (e.g., BI BISWAJIT DAS)</label>
+        <input id="modalStockistName" type="text" placeholder="BI BISWAJIT DAS" />
+      </div>
+      <div class="modal-actions">
+        <button id="cancelSellerModalBtn" class="btn btn-ghost" type="button">Cancel</button>
+        <button id="saveSellerModalBtn" class="btn btn-accent" type="button">Save Seller</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" style="display:none;"></div>
+  <script src="/static/app.js?v=13"></script>
+</body>
+</html>

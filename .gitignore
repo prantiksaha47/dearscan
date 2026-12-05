@@ -1,0 +1,22 @@
+# Python & virtualenvs
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite database & user operational data
+data/*.db
+data/*.db-*
+data/*.sqlite*
+
+# Exports & OS artifacts
+*.xlsx
+*.tmp
+.DS_Store
+Thumbs.db
