@@ -1,0 +1,5 @@
+# Optional dependencies for 100% offline CPU OCR (Local Offline OCR engine)
+# Not included in requirements.txt so serverless deployments (e.g. Vercel 500 MB limit) stay lightweight.
+-r requirements.txt
+rapidocr-onnxruntime>=1.2.3
+opencv-python-headless>=4.10.0

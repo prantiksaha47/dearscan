@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -7,7 +8,13 @@ from typing import Any, Iterator, Optional
 
 from .item_rules import format_serial_num, get_item_rule, infer_code_prefix_from_draw_time, subtract_intervals
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "dearscan.db"
+if os.getenv("DEARSCAN_DB_PATH"):
+    DB_PATH = Path(os.getenv("DEARSCAN_DB_PATH", ""))
+elif os.getenv("VERCEL"):
+    # Vercel serverless /var/task is read-only; /tmp is writable
+    DB_PATH = Path("/tmp/dearscan.db")
+else:
+    DB_PATH = Path(__file__).resolve().parent.parent / "data" / "dearscan.db"
 
 
 @contextmanager

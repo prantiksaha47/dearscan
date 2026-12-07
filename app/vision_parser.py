@@ -387,7 +387,13 @@ async def parse_lottery_image(
     """
     t0 = time.perf_counter()
     if provider == "local":
-        from .local_ocr import extract_blocks_local_ocr
+        try:
+            from .local_ocr import extract_blocks_local_ocr
+        except ImportError as exc:
+            raise RuntimeError(
+                "Local Offline OCR (rapidocr-onnxruntime / opencv) is not installed in this cloud environment. "
+                "Select Gemini, Groq, OpenRouter, or OpenAI, or run DEARScan locally with `pip install -r requirements-local.txt`."
+            ) from exc
 
         proc_w, proc_h = original_img.size
         raw_resp, used_model = await asyncio.to_thread(
